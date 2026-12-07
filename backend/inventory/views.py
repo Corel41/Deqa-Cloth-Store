@@ -1,4 +1,6 @@
 from django.contrib.auth import authenticate, login, logout
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.db import transaction
 from django.db.models import F
 from rest_framework import status, viewsets
@@ -117,7 +119,7 @@ class StockMovementViewSet(viewsets.ReadOnlyModelViewSet):
         "created_by",
     )
     serializer_class = StockMovementSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsAdministratorForMutations]
     filterset_fields = ["variation", "movement_type", "created_by"]
 
 
@@ -137,6 +139,14 @@ class LoginView(APIView):
             )
         login(request, user)
         return Response(UserSerializer(user).data)
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class CsrfCookieView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class LogoutView(APIView):

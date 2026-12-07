@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     BrandViewSet,
+    CsrfCookieView,
     ColourViewSet,
     CurrentUserView,
     LoginView,
@@ -24,6 +25,7 @@ router.register("stock-movements", StockMovementViewSet)
 urlpatterns = [
     path("", include(router.urls)),
     path("auth/login/", LoginView.as_view()),
+    path("auth/csrf/", CsrfCookieView.as_view()),
     path("auth/logout/", LogoutView.as_view()),
     path("auth/me/", CurrentUserView.as_view()),
 ]

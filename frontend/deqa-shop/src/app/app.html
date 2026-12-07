@@ -1,69 +1,135 @@
 <main class="shop">
-  <header>
-    <div>
-      <p class="eyebrow">DEQA SHOP</p>
-      <h1>{{ title() }}</h1>
+  <header class="topbar">
+    <div class="brand-lockup">
+      <span class="brand-mark" aria-hidden="true">D</span>
+      <div><p class="eyebrow">DEQA SHOP</p><h1>Store inventory</h1></div>
     </div>
     @if (user(); as account) {
-      <button class="button secondary" type="button" (click)="logout()">Sign out {{ account.username }}</button>
+      <div class="account"><span>{{ account.username }} <small>{{ account.role === 'administrator' ? 'Administrator' : 'Sales operator' }}</small></span>
+        <button class="button secondary" type="button" (click)="logout()">Sign out</button>
+      </div>
     }
   </header>
 
+  @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
+  @if (notice()) { <div class="message success" role="status">{{ notice() }}</div> }
+
   @if (!user()) {
     <section class="card login">
-      <h2>Sign in</h2>
-      @if (error()) {
-        <p class="error">{{ error() }}</p>
-      }
-      <label>
-        Username
-        <input [ngModel]="username()" (ngModelChange)="username.set($event)" name="username" />
-      </label>
-      <label>
-        Password
-        <input type="password" [ngModel]="password()" (ngModelChange)="password.set($event)" name="password" />
-      </label>
-      <button class="button" type="button" (click)="login()">Sign in</button>
+      <p class="eyebrow">WELCOME BACK</p><h2>Sign in to your shop</h2>
+      <p class="muted">Use your administrator account to manage products and stock.</p>
+      <form (ngSubmit)="login()">
+        <label for="username">Username</label>
+        <input id="username" [ngModel]="username()" (ngModelChange)="username.set($event)" name="username" autocomplete="username" required />
+        <label for="password">Password</label>
+        <input id="password" type="password" [ngModel]="password()" (ngModelChange)="password.set($event)" name="password" autocomplete="current-password" required />
+        <button class="button" type="submit" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+      </form>
+    </section>
+  } @else if (!isAdmin) {
+    <section class="card access-card">
+      <span class="icon-badge" aria-hidden="true">i</span><div><h2>Inventory access is restricted</h2>
+        <p class="muted">This account is a sales operator. Ask an administrator to sign in to manage products and stock.</p></div>
     </section>
   } @else {
-    @if (error()) {
-      <p class="error">{{ error() }}</p>
-    }
-    <section class="inventory">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">Inventory</p>
-          <h2>Products</h2>
-        </div>
-        <button class="button" type="button" (click)="loadProducts()">Refresh</button>
+    <section class="intro">
+      <div><p class="eyebrow">ADMINISTRATION</p><h2>Products &amp; stock</h2>
+        <p class="muted">Keep your catalogue up to date and receive new stock against existing variations.</p></div>
+      <button class="button secondary" type="button" (click)="loadInventory()" [disabled]="busy()">↻ &nbsp;Refresh</button>
+    </section>
+
+    <section class="workspace">
+      <div class="primary-column">
+        <article class="card form-card">
+          <div class="card-heading"><div><p class="eyebrow">{{ editingId() ? 'UPDATE CATALOGUE' : 'CATALOGUE' }}</p>
+            <h3>{{ editingId() ? 'Edit product' : 'Add a product' }}</h3></div>
+            @if (editingId()) { <button class="text-button" type="button" (click)="resetProductForm()">Cancel edit</button> }
+          </div>
+          <form class="product-form" (ngSubmit)="saveProduct()">
+            <label class="wide" for="product-name">Product name</label>
+            <input class="wide" id="product-name" [ngModel]="productName()" (ngModelChange)="productName.set($event)" name="productName" placeholder="e.g. Casual shirt" required />
+            <label for="product-brand">Brand</label>
+            <select id="product-brand" [ngModel]="productBrand()" (ngModelChange)="productBrand.set(+$event)" name="productBrand" required>
+              <option [ngValue]="null" disabled>Select a brand</option>
+              @for (brand of brands(); track brand.id) { <option [ngValue]="brand.id">{{ brand.name }}</option> }
+            </select>
+            <label for="buying-price">Buying price <small>KSh</small></label>
+            <input id="buying-price" type="number" min="0" step="0.01" [ngModel]="buyingPrice()" (ngModelChange)="buyingPrice.set($event)" name="buyingPrice" placeholder="0.00" required />
+            <label for="selling-price">Selling price <small>KSh</small></label>
+            <input id="selling-price" type="number" min="0" step="0.01" [ngModel]="sellingPrice()" (ngModelChange)="sellingPrice.set($event)" name="sellingPrice" placeholder="0.00" required />
+            <label class="wide" for="product-photo">Product photograph <small>Optional</small></label>
+            <input class="wide file-input" id="product-photo" type="file" accept="image/*" (change)="onPhotoSelected($event)" />
+            @if (photograph()) { <span class="wide file-name">Selected: {{ photograph()?.name }}</span> }
+            <button class="button wide" type="submit" [disabled]="busy()">{{ editingId() ? 'Save changes' : 'Create product' }}</button>
+          </form>
+          <div class="inline-create">
+            <label for="new-brand">Need a brand?</label>
+            <div><input id="new-brand" [ngModel]="newBrand()" (ngModelChange)="newBrand.set($event)" name="newBrand" placeholder="Brand name" />
+              <button class="button subtle" type="button" (click)="addBrand()" [disabled]="!newBrand().trim()">Add brand</button></div>
+          </div>
+        </article>
+        <aside class="tip"><span aria-hidden="true">↗</span><p><strong>Stock stays attached to the variation.</strong> Create a product once, add each size and colour, then use “Receive stock” whenever a delivery arrives.</p></aside>
       </div>
 
-      @if (products().length === 0) {
-        <div class="card empty">No products have been added.</div>
-      } @else {
-        @for (product of products(); track product.id) {
-          <article class="card product">
-            <div class="product-title">
-              <div>
-                <h3>{{ product.name }}</h3>
-                <p>{{ product.brand_name }}</p>
+      <section class="catalogue">
+        <div class="catalogue-heading"><div><p class="eyebrow">YOUR SHOP</p><h3>Product catalogue <span class="count">{{ products().length }}</span></h3></div></div>
+        <div class="search-wrap"><span aria-hidden="true">⌕</span><input aria-label="Search products by name, brand, size, or colour" [ngModel]="search()" (ngModelChange)="search.set($event)" name="search" placeholder="Search name, brand, size or colour" /></div>
+
+        @if (busy() && products().length === 0) { <div class="card empty">Loading your catalogue…</div> }
+        @else if (visibleProducts.length === 0) {
+          <div class="card empty"><span class="empty-mark" aria-hidden="true">◇</span>
+            <h4>{{ search() ? 'No matching products' : 'Your catalogue is ready' }}</h4>
+            <p>{{ search() ? 'Try another product, brand, size or colour.' : 'Add your first product using the form.' }}</p></div>
+        } @else {
+          @for (product of visibleProducts; track product.id) {
+            <article class="card product-card">
+              <div class="product-main">
+                @if (product.photograph) { <img class="product-photo" [src]="product.photograph" [alt]="product.name" /> }
+                @else { <div class="product-photo photo-placeholder" aria-hidden="true">{{ product.name.slice(0, 1).toUpperCase() }}</div> }
+                <div class="product-info"><p class="product-brand">{{ product.brand_name }}</p><h4>{{ product.name }}</h4>
+                  <div class="prices"><span>Buy <strong>KSh {{ money(product.buying_price) }}</strong></span><span>Sell <strong>KSh {{ money(product.selling_price) }}</strong></span></div>
+                </div>
+                <button class="text-button edit-button" type="button" (click)="editProduct(product)" aria-label="Edit {{ product.name }}">Edit</button>
               </div>
-              <strong>KSh {{ product.selling_price }}</strong>
-            </div>
-            @if (product.variations.length === 0) {
-              <p class="muted">No size and colour variations.</p>
-            } @else {
-              <div class="variations">
-                @for (variation of product.variations; track variation.id) {
-                  <span [class.low]="variation.is_low_stock">
-                    {{ variation.colour_name }} / {{ variation.size_name }}: {{ variation.quantity }}
-                  </span>
-                }
+              <div class="stock-summary"><span>{{ product.variations.length }} {{ product.variations.length === 1 ? 'variation' : 'variations' }}</span>
+                <button class="text-button" type="button" (click)="startVariation(product.id)">{{ variationProductId() === product.id ? 'Close' : '+ Add size & colour' }}</button>
               </div>
-            }
-          </article>
+              @if (product.variations.length) {
+                <div class="variation-list">
+                  @for (variation of product.variations; track variation.id) {
+                    <div class="variation-row">
+                      <div class="variation-label"><span class="swatch" aria-hidden="true"></span><span>{{ variation.colour_name }} <i>/</i> {{ variation.size_name }}</span>
+                        <strong>{{ variation.quantity }} <small>in stock</small></strong></div>
+                      <button class="text-button receive-button" type="button" (click)="startStock(variation.id)">{{ stockVariationId() === variation.id ? 'Close' : '+ Receive stock' }}</button>
+                      @if (variation.is_low_stock) { <span class="low-stock">Low stock</span> }
+                      @if (stockVariationId() === variation.id) {
+                        <form class="stock-form" (ngSubmit)="addStock(variation)">
+                          <label for="stock-quantity-{{ variation.id }}">Quantity received</label>
+                          <input id="stock-quantity-{{ variation.id }}" type="number" min="1" step="1" [ngModel]="stockQuantity()" (ngModelChange)="stockQuantity.set(+$event)" name="stockQuantity" required />
+                          <label for="stock-reason-{{ variation.id }}">Note <small>Optional</small></label>
+                          <input id="stock-reason-{{ variation.id }}" [ngModel]="stockReason()" (ngModelChange)="stockReason.set($event)" name="stockReason" placeholder="e.g. Supplier delivery" />
+                          <button class="button" type="submit">Record stock</button>
+                        </form>
+                      }
+                    </div>
+                  }
+                </div>
+              } @else { <p class="no-variations">No size or colour options yet.</p> }
+              @if (variationProductId() === product.id) {
+                <form class="variation-form" (ngSubmit)="addVariation(product)">
+                  <div><label for="variation-size-{{ product.id }}">Size</label><input id="variation-size-{{ product.id }}" [ngModel]="variationSize()" (ngModelChange)="variationSize.set($event)" name="variationSize" list="size-options" placeholder="e.g. M" required /></div>
+                  <div><label for="variation-colour-{{ product.id }}">Colour</label><input id="variation-colour-{{ product.id }}" [ngModel]="variationColour()" (ngModelChange)="variationColour.set($event)" name="variationColour" list="colour-options" placeholder="e.g. Navy" required /></div>
+                  <div><label for="low-threshold-{{ product.id }}">Low stock alert at</label><input id="low-threshold-{{ product.id }}" type="number" min="0" step="1" [ngModel]="lowStockThreshold()" (ngModelChange)="lowStockThreshold.set(+$event)" name="lowStockThreshold" /></div>
+                  <button class="button" type="submit">Add variation</button>
+                </form>
+              }
+            </article>
+          }
         }
-      }
+        <datalist id="size-options">@for (size of sizes(); track size.id) { <option [value]="size.name"></option> }</datalist>
+        <datalist id="colour-options">@for (colour of colours(); track colour.id) { <option [value]="colour.name"></option> }</datalist>
+      </section>
     </section>
   }
+  <footer><span>DEQA SHOP</span><span>Inventory management · KSh · Africa/Nairobi</span></footer>
 </main>
