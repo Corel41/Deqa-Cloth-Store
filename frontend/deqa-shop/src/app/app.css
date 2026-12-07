@@ -1,0 +1,28 @@
+:host {
+  --ink: #17211b;
+  --green: #16613a;
+  --cream: #f4f1e8;
+  --line: #ddd8ca;
+  display: block;
+  min-height: 100vh;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: Inter, Arial, sans-serif;
+}
+.shop { width: min(1100px, calc(100% - 32px)); margin: 0 auto; padding: 32px 0; }
+header, .section-heading, .product-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+h1, h2, h3, p { margin-top: 0; }
+h1 { margin-bottom: 24px; font-size: clamp(32px, 6vw, 56px); }
+.eyebrow { margin-bottom: 4px; color: var(--green); font-size: 12px; font-weight: 800; letter-spacing: .16em; }
+.card { background: white; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 30px rgb(23 33 27 / 7%); padding: 20px; margin-bottom: 12px; }
+.login { max-width: 420px; margin: 48px auto; display: grid; gap: 14px; }
+label { display: grid; gap: 6px; font-weight: 700; }
+input { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 12px; font: inherit; }
+.button { border: 0; border-radius: 8px; background: var(--green); color: white; padding: 11px 16px; font-weight: 800; cursor: pointer; }
+.button.secondary { background: var(--ink); }
+.error { color: #a12626; }
+.muted { color: #73776f; }
+.variations { display: flex; flex-wrap: wrap; gap: 8px; }
+.variations span { border-radius: 999px; background: #e9f3ec; padding: 8px 12px; font-size: 14px; }
+.variations span.low { background: #fff0c2; color: #704c00; }
+.empty { text-align: center; color: #73776f; }
