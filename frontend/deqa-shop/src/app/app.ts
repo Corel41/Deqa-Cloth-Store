@@ -215,7 +215,7 @@ export class App {
     return this.http.post<Choice>(`/api/${endpoint}/`, { name }, { withCredentials: true, headers: this.csrfHeaders() }).pipe(
       map((created) => {
         const update = endpoint === 'sizes' ? this.sizes : this.colours;
-        update([...update(), created].sort((a, b) => a.name.localeCompare(b.name)));
+        update.set([...update(), created].sort((a, b) => a.name.localeCompare(b.name)));
         return created;
       }),
     );
