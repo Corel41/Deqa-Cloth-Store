@@ -14,21 +14,36 @@ import os
 from pathlib import Path
 
 import dj_database_url
+from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# The Neon CLI writes connection variables at the repository root. Loading
+# dotenv files here keeps local Django commands on the same Neon branch while
+# never overriding values already supplied by the hosting environment.
+for env_file in (BASE_DIR / ".env", BASE_DIR.parent / ".env", BASE_DIR.parent / ".env.local"):
+    load_dotenv(env_file, override=False)
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "django-insecure-development-only")
+ON_VERCEL = os.getenv("VERCEL", "").lower() in {"1", "true"}
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if ON_VERCEL:
+        raise RuntimeError("DJANGO_SECRET_KEY must be configured in the Vercel environment.")
+    SECRET_KEY = "django-insecure-development-only"
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DJANGO_DEBUG", "True").lower() == "true"
+DEBUG = os.getenv("DJANGO_DEBUG", "False" if ON_VERCEL else "True").lower() == "true"
 
-ALLOWED_HOSTS = [host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",") if host.strip()]
+ALLOWED_HOSTS = [host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver,.vercel.app").split(",") if host.strip()]
+DEQA_ADMIN_EMAIL = os.getenv("DEQA_ADMIN_EMAIL", "").strip().lower()
+if ON_VERCEL and not DEQA_ADMIN_EMAIL:
+    raise RuntimeError("DEQA_ADMIN_EMAIL must be configured in the Vercel environment.")
 
 
 # Application definition
@@ -80,6 +95,8 @@ WSGI_APPLICATION = "deqa_shop.wsgi.application"
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
 DATABASE_URL = os.getenv("DATABASE_URL")
+if ON_VERCEL and not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL must point to Neon in the Vercel environment.")
 DATABASES = {
     "default": dj_database_url.parse(
         DATABASE_URL,
@@ -130,6 +147,29 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# Product photos use the branch-scoped Neon S3 bucket when its credentials are
+# present. Local development falls back to MEDIA_ROOT.
+AWS_ENDPOINT_URL_S3 = os.getenv("AWS_ENDPOINT_URL_S3")
+AWS_STORAGE_BUCKET_NAME = os.getenv("NEON_STORAGE_BUCKET", "uploads")
+if AWS_ENDPOINT_URL_S3:
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "bucket_name": AWS_STORAGE_BUCKET_NAME,
+                "endpoint_url": AWS_ENDPOINT_URL_S3,
+                "region_name": os.getenv("AWS_REGION"),
+                "addressing_style": "path",
+                "signature_version": "s3v4",
+                "querystring_auth": True,
+                "file_overwrite": False,
+            },
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
@@ -148,8 +188,8 @@ CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "inventory.authentication.NeonJWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
-        "rest_framework.authentication.BasicAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",

@@ -10,4 +10,6 @@ backend/staticfiles/
 node_modules/
 dist/
 .angular/
+frontend/deqa-shop/src/app/neon-config.generated.ts
 *.log
+.neon

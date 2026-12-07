@@ -16,15 +16,16 @@
 
   @if (!user()) {
     <section class="card login">
-      <p class="eyebrow">WELCOME BACK</p><h2>Sign in to your shop</h2>
-      <p class="muted">Use your administrator account to manage products and stock.</p>
+      <p class="eyebrow">WELCOME BACK</p><h2>{{ isSignUp() ? 'Create your administrator account' : 'Sign in to your shop' }}</h2>
+      <p class="muted">Only the configured administrator email can access inventory and stock.</p>
       <form (ngSubmit)="login()">
-        <label for="username">Username</label>
-        <input id="username" [ngModel]="username()" (ngModelChange)="username.set($event)" name="username" autocomplete="username" required />
+        <label for="email">Email</label>
+        <input id="email" type="email" [ngModel]="email()" (ngModelChange)="email.set($event)" name="email" autocomplete="email" required />
         <label for="password">Password</label>
-        <input id="password" type="password" [ngModel]="password()" (ngModelChange)="password.set($event)" name="password" autocomplete="current-password" required />
-        <button class="button" type="submit" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+        <input id="password" type="password" [ngModel]="password()" (ngModelChange)="password.set($event)" name="password" [autocomplete]="isSignUp() ? 'new-password' : 'current-password'" required />
+        <button class="button" type="submit" [disabled]="busy()">{{ busy() ? 'Please wait…' : (isSignUp() ? 'Create account' : 'Sign in') }}</button>
       </form>
+      <button class="text-button" type="button" (click)="toggleAuthMode()">{{ isSignUp() ? 'Already registered? Sign in' : 'First time? Create the administrator account' }}</button>
     </section>
   } @else if (!isAdmin) {
     <section class="card access-card">
@@ -35,7 +36,7 @@
     <section class="intro">
       <div><p class="eyebrow">ADMINISTRATION</p><h2>Products &amp; stock</h2>
         <p class="muted">Keep your catalogue up to date and receive new stock against existing variations.</p></div>
-      <button class="button secondary" type="button" (click)="loadInventory()" [disabled]="busy()">↻ &nbsp;Refresh</button>
+      <button class="button secondary" type="button" (click)="loadInventory()" [disabled]="busy()">â†» &nbsp;Refresh</button>
     </section>
 
     <section class="workspace">
@@ -68,16 +69,16 @@
               <button class="button subtle" type="button" (click)="addBrand()" [disabled]="!newBrand().trim()">Add brand</button></div>
           </div>
         </article>
-        <aside class="tip"><span aria-hidden="true">↗</span><p><strong>Stock stays attached to the variation.</strong> Create a product once, add each size and colour, then use “Receive stock” whenever a delivery arrives.</p></aside>
+        <aside class="tip"><span aria-hidden="true">â†—</span><p><strong>Stock stays attached to the variation.</strong> Create a product once, add each size and colour, then use â€œReceive stockâ€ whenever a delivery arrives.</p></aside>
       </div>
 
       <section class="catalogue">
         <div class="catalogue-heading"><div><p class="eyebrow">YOUR SHOP</p><h3>Product catalogue <span class="count">{{ products().length }}</span></h3></div></div>
-        <div class="search-wrap"><span aria-hidden="true">⌕</span><input aria-label="Search products by name, brand, size, or colour" [ngModel]="search()" (ngModelChange)="search.set($event)" name="search" placeholder="Search name, brand, size or colour" /></div>
+        <div class="search-wrap"><span aria-hidden="true">âŒ•</span><input aria-label="Search products by name, brand, size, or colour" [ngModel]="search()" (ngModelChange)="search.set($event)" name="search" placeholder="Search name, brand, size or colour" /></div>
 
-        @if (busy() && products().length === 0) { <div class="card empty">Loading your catalogue…</div> }
+        @if (busy() && products().length === 0) { <div class="card empty">Loading your catalogueâ€¦</div> }
         @else if (visibleProducts.length === 0) {
-          <div class="card empty"><span class="empty-mark" aria-hidden="true">◇</span>
+          <div class="card empty"><span class="empty-mark" aria-hidden="true">â—‡</span>
             <h4>{{ search() ? 'No matching products' : 'Your catalogue is ready' }}</h4>
             <p>{{ search() ? 'Try another product, brand, size or colour.' : 'Add your first product using the form.' }}</p></div>
         } @else {
@@ -131,5 +132,5 @@
       </section>
     </section>
   }
-  <footer><span>DEQA SHOP</span><span>Inventory management · KSh · Africa/Nairobi</span></footer>
+  <footer><span>DEQA SHOP</span><span>Inventory management Â· KSh Â· Africa/Nairobi</span></footer>
 </main>

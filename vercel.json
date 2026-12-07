@@ -12,6 +12,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/realtime/(.*)",
+      "destination": { "service": "deqa-shop" }
+    },
+    {
       "source": "/api/(.*)",
       "destination": { "service": "backend" }
     },

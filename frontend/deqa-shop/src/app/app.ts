@@ -2,6 +2,12 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Observable, map, of, switchMap } from 'rxjs';
+import { createAuthClient } from '@neon/neon-js/auth';
+import { createRealtimeClient, type MaterializedLiveQuerySubscription, type SealedLiveQuery } from '@neon/realtime/client';
+import { neonConfig } from './neon-config.generated';
+
+const authClient = createAuthClient(neonConfig.authUrl);
+const realtimeClient = createRealtimeClient({ url: neonConfig.realtimeUrl });
 
 interface Choice { id: number; name: string; }
 interface Variation {
@@ -39,6 +45,9 @@ export class App {
   protected readonly sizes = signal<Choice[]>([]);
   protected readonly colours = signal<Choice[]>([]);
   protected readonly user = signal<User | null>(null);
+  protected readonly email = signal('');
+  protected readonly authToken = signal('');
+  protected readonly isSignUp = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
   protected readonly search = signal('');
@@ -59,14 +68,11 @@ export class App {
   protected readonly stockVariationId = signal<number | null>(null);
   protected readonly stockQuantity = signal(1);
   protected readonly stockReason = signal('');
+  private stockSubscription: MaterializedLiveQuerySubscription<{ id: number; quantity: number }> | null = null;
+  private realtimeRenewal: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    this.http.get<User>('/api/auth/me/', { withCredentials: true }).subscribe({
-      next: (user) => {
-        this.user.set(user);
-        if (user.role === 'administrator') this.loadInventory();
-      },
-    });
+    void this.restoreAuth();
   }
 
   protected get isAdmin(): boolean { return this.user()?.role === 'administrator'; }
@@ -79,49 +85,86 @@ export class App {
     ].some((value) => value.toLowerCase().includes(term)));
   }
 
-  protected login(): void {
+  protected async login(): Promise<void> {
     this.clearMessages();
     this.busy.set(true);
-    this.http.get('/api/auth/csrf/', { withCredentials: true }).pipe(
-      switchMap(() => this.http.post<User>('/api/auth/login/', {
-        username: this.username(), password: this.password(),
-      }, { withCredentials: true, headers: this.csrfHeaders() })),
-    ).subscribe({
-      next: (user) => {
-        this.user.set(user);
-        this.password.set('');
-        this.busy.set(false);
-        if (user.role === 'administrator') this.loadInventory();
-      },
-      error: () => { this.busy.set(false); this.error.set('Sign-in failed. Check your username and password.'); },
-    });
+    try {
+      const email = this.email().trim().toLowerCase();
+      if (email !== neonConfig.adminEmail) throw new Error('This email is not the configured shop administrator.');
+      const result = this.isSignUp()
+        ? await authClient.signUp.email({ email, password: this.password(), name: 'Deqa Shop Administrator' })
+        : await authClient.signIn.email({ email, password: this.password() });
+      if (result.error) throw result.error;
+      const sessionResult = await authClient.getSession();
+      if (sessionResult.error) throw sessionResult.error;
+      const token = sessionResult.data?.session?.token;
+      if (!token) throw new Error('No active session was returned by Neon Auth. Verify the email and try signing in.');
+      this.password.set('');
+      await this.acceptToken(token);
+    } catch (cause) {
+      this.error.set(cause instanceof Error ? cause.message : 'Neon Auth sign-in failed.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
-  protected logout(): void {
-    this.http.post('/api/auth/logout/', {}, {
-      withCredentials: true, headers: this.csrfHeaders(),
-    }).subscribe({
-      next: () => {
-        this.user.set(null);
-        this.products.set([]);
-        this.clearMessages();
+  protected async logout(): Promise<void> {
+    this.stopRealtime();
+    await authClient.signOut();
+    this.authToken.set('');
+    this.user.set(null);
+    this.products.set([]);
+    this.clearMessages();
+  }
+
+  protected toggleAuthMode(): void {
+    this.isSignUp.update((value) => !value);
+    this.clearMessages();
+  }
+
+  private async restoreAuth(): Promise<void> {
+    try {
+      const result = await authClient.getSession();
+      const token = result.data?.session?.token;
+      if (token) await this.acceptToken(token);
+    } catch {
+      // A missing or expired session leaves the sign-in form available.
+    }
+  }
+
+  private async acceptToken(token: string): Promise<void> {
+    this.authToken.set(token);
+    this.http.get<User>('/api/auth/me/', { headers: this.apiHeaders() }).subscribe({
+      next: (user) => {
+        this.user.set(user);
+        if (user.role === 'administrator') {
+          this.loadInventory();
+          void this.startRealtime();
+        } else {
+          void authClient.signOut();
+          this.authToken.set('');
+          this.error.set('This account does not have administrator access.');
+        }
       },
-      error: () => this.error.set('Unable to sign out. Please try again.'),
+      error: () => {
+        this.authToken.set('');
+        this.error.set('Could not authorize this account with the shop API. Check the configured administrator email.');
+      },
     });
   }
 
   protected loadInventory(): void {
     this.busy.set(true);
-    this.http.get<Product[] | { results: Product[] }>('/api/products/', { withCredentials: true }).subscribe({
+    this.http.get<Product[] | { results: Product[] }>('/api/products/', { headers: this.apiHeaders() }).subscribe({
       next: (result) => {
         this.products.set(Array.isArray(result) ? result : result.results);
         this.busy.set(false);
       },
       error: () => { this.busy.set(false); this.error.set('Could not load inventory. Please refresh.'); },
     });
-    this.http.get<Choice[]>('/api/brands/', { withCredentials: true }).subscribe({ next: (items) => this.brands.set(items) });
-    this.http.get<Choice[]>('/api/sizes/', { withCredentials: true }).subscribe({ next: (items) => this.sizes.set(items) });
-    this.http.get<Choice[]>('/api/colours/', { withCredentials: true }).subscribe({ next: (items) => this.colours.set(items) });
+    this.http.get<Choice[]>('/api/brands/', { headers: this.apiHeaders() }).subscribe({ next: (items) => this.brands.set(items) });
+    this.http.get<Choice[]>('/api/sizes/', { headers: this.apiHeaders() }).subscribe({ next: (items) => this.sizes.set(items) });
+    this.http.get<Choice[]>('/api/colours/', { headers: this.apiHeaders() }).subscribe({ next: (items) => this.colours.set(items) });
   }
 
   protected saveProduct(): void {
@@ -138,8 +181,8 @@ export class App {
     if (this.photograph()) body.set('photograph', this.photograph() as File);
     const id = this.editingId();
     const request = id
-      ? this.http.patch<Product>(`/api/products/${id}/`, body, { withCredentials: true, headers: this.csrfHeaders() })
-      : this.http.post<Product>('/api/products/', body, { withCredentials: true, headers: this.csrfHeaders() });
+      ? this.http.patch<Product>(`/api/products/${id}/`, body, { headers: this.apiHeaders() })
+      : this.http.post<Product>('/api/products/', body, { headers: this.apiHeaders() });
     this.busy.set(true);
     request.subscribe({
       next: () => {
@@ -173,7 +216,7 @@ export class App {
   protected addBrand(): void {
     const name = this.newBrand().trim();
     if (!name) return;
-    this.http.post<Choice>('/api/brands/', { name }, { withCredentials: true, headers: this.csrfHeaders() }).subscribe({
+    this.http.post<Choice>('/api/brands/', { name }, { headers: this.apiHeaders() }).subscribe({
       next: (brand) => { this.brands.set([...this.brands(), brand].sort((a, b) => a.name.localeCompare(b.name))); this.productBrand.set(brand.id); this.newBrand.set(''); this.notice.set('Brand added.'); },
       error: (response) => this.error.set(this.apiError(response, 'Could not add brand. It may already exist.')),
     });
@@ -198,7 +241,7 @@ export class App {
       switchMap((size) => this.ensureChoice('colours', this.colours(), colourName).pipe(map((colour) => ({ size, colour })))),
       switchMap(({ size, colour }) => this.http.post<Variation>('/api/variations/', {
         product: product.id, size: size.id, colour: colour.id, low_stock_threshold: this.lowStockThreshold(),
-      }, { withCredentials: true, headers: this.csrfHeaders() })),
+      }, { headers: this.apiHeaders() })),
     ).subscribe({
       next: () => {
         this.variationProductId.set(null);
@@ -212,7 +255,7 @@ export class App {
   private ensureChoice(endpoint: 'sizes' | 'colours', choices: Choice[], name: string): Observable<Choice> {
     const existing = choices.find((choice) => choice.name.toLowerCase() === name.toLowerCase());
     if (existing) return of(existing);
-    return this.http.post<Choice>(`/api/${endpoint}/`, { name }, { withCredentials: true, headers: this.csrfHeaders() }).pipe(
+    return this.http.post<Choice>(`/api/${endpoint}/`, { name }, { headers: this.apiHeaders() }).pipe(
       map((created) => {
         const update = endpoint === 'sizes' ? this.sizes : this.colours;
         update.set([...update(), created].sort((a, b) => a.name.localeCompare(b.name)));
@@ -235,7 +278,7 @@ export class App {
     this.clearMessages();
     this.http.post(`/api/variations/${variation.id}/add_stock/`, {
       quantity: this.stockQuantity(), reason: this.stockReason().trim(),
-    }, { withCredentials: true, headers: this.csrfHeaders() }).subscribe({
+    }, { headers: this.apiHeaders() }).subscribe({
       next: () => { this.stockVariationId.set(null); this.notice.set('Stock received and recorded in movement history.'); this.loadInventory(); },
       error: (response) => this.error.set(this.apiError(response, 'Could not record stock.')),
     });
@@ -246,9 +289,51 @@ export class App {
     return Number.isFinite(amount) ? amount.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : value;
   }
 
-  private csrfHeaders(): HttpHeaders {
-    const token = document.cookie.split('; ').find((part) => part.startsWith('csrftoken='))?.split('=').slice(1).join('=');
-    return token ? new HttpHeaders({ 'X-CSRFToken': decodeURIComponent(token) }) : new HttpHeaders();
+  private apiHeaders(): HttpHeaders {
+    const token = this.authToken();
+    return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+  }
+
+  private async startRealtime(): Promise<void> {
+    this.stopRealtime();
+    try {
+      const sealed = await this.fetchSealedStockQuery();
+      this.stockSubscription = realtimeClient.subscribe(sealed);
+      this.stockSubscription.onChange((snapshot) => {
+        if (snapshot.status === 'live' && this.products().length) this.loadInventory();
+      });
+      this.scheduleRealtimeRenewal(sealed);
+    } catch {
+      // Inventory remains usable through the explicit refresh button if live updates are unavailable.
+    }
+  }
+
+  private async fetchSealedStockQuery(): Promise<SealedLiveQuery<{ id: number; quantity: number }>> {
+    const token = this.authToken();
+    const response = await fetch('/api/realtime/stock', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!response.ok) throw new Error('Could not authorize the live stock query.');
+    return response.json() as Promise<SealedLiveQuery<{ id: number; quantity: number }>>;
+  }
+
+  private scheduleRealtimeRenewal(sealed: SealedLiveQuery<{ id: number; quantity: number }>): void {
+    if (this.realtimeRenewal) clearTimeout(this.realtimeRenewal);
+    const delay = Math.max(1000, sealed.expiresAt - Date.now() - 10_000);
+    this.realtimeRenewal = setTimeout(async () => {
+      try {
+        const renewed = await this.fetchSealedStockQuery();
+        await this.stockSubscription?.renew(renewed);
+        this.scheduleRealtimeRenewal(renewed);
+      } catch {
+        this.stopRealtime();
+      }
+    }, delay);
+  }
+
+  private stopRealtime(): void {
+    if (this.realtimeRenewal) clearTimeout(this.realtimeRenewal);
+    this.realtimeRenewal = null;
+    this.stockSubscription?.unsubscribe();
+    this.stockSubscription = null;
   }
 
   private apiError(response: { error?: unknown }, fallback: string): string {
